@@ -1,0 +1,40 @@
+# Optional backup scheduler for teams deploying without Supabase pg_cron.
+# Active production scheduling runs inside Supabase pg_cron + pg_net + Vault
+# (dellivery-tms-sync: */10 * * * *, dellivery-reminders: */15 * * * *).
+name: Scheduled NDR Jobs (Optional Backup)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  sync-tms:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger TMS Sync
+        env:
+          APP_URL: ${{ vars.APP_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          if [ -z "$APP_URL" ] || [ -z "$CRON_SECRET" ]; then
+            echo "Set repository variable APP_URL and secret CRON_SECRET first."
+            exit 1
+          fi
+          curl -sfS -X POST "${APP_URL}/api/sync/tms?pages=1" \
+            -H "Authorization: Bearer ${CRON_SECRET}" \
+            -H "Content-Type: application/json"
+
+  process-reminders:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger Reminder Processing
+        env:
+          APP_URL: ${{ vars.APP_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          if [ -z "$APP_URL" ] || [ -z "$CRON_SECRET" ]; then
+            echo "Set repository variable APP_URL and secret CRON_SECRET first."
+            exit 1
+          fi
+          curl -sfS -X POST "${APP_URL}/api/reminders/process" \
+            -H "Authorization: Bearer ${CRON_SECRET}" \
+            -H "Content-Type: application/json"

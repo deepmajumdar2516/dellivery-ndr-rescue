@@ -1,0 +1,11 @@
+node_modules
+.next
+.git
+.vercel
+.env
+.env.*
+!.env.example
+data/ndr_events.jsonl
+data/*.zip
+tests
+*.tsbuildinfo

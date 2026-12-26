@@ -1,0 +1,205 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+model Brand {
+  id                   String     @id @default(cuid())
+  brandName            String     @unique @map("brand_name")
+  preferredTone        String     @default("polite_concise") @map("preferred_tone")
+  supportedLanguages   String[]   @default(["en", "hi", "hinglish", "ta"]) @map("supported_languages")
+  allowedActions       String[]   @default(["reattempt", "address_update", "prepaid", "rto"]) @map("allowed_actions")
+  reminderEnabled      Boolean    @default(true) @map("reminder_enabled")
+  reminderDelayMinutes Int        @default(30) @map("reminder_delay_minutes")
+  createdAt            DateTime   @default(now()) @map("created_at")
+  updatedAt            DateTime   @updatedAt @map("updated_at")
+  shipments            Shipment[]
+
+  @@map("brands")
+}
+
+model Shipment {
+  id                String            @id @default(cuid())
+  awb               String            @unique
+  ndrId             String?           @unique @map("ndr_id")
+  orderId           String            @map("order_id")
+  customerName      String            @map("customer_name")
+  maskedPhone       String            @map("masked_phone")
+  deliveryAddress   String            @map("delivery_address")
+  landmark          String?
+  pincode           String
+  city              String
+  brandId           String            @map("brand_id")
+  brand             Brand             @relation(fields: [brandId], references: [id], onDelete: Restrict)
+  ndrReason         String            @map("ndr_reason")
+  courierRemark     String?           @map("courier_remark")
+  deliveryStatus    String            @default("NDR") @map("delivery_status")
+  attemptCount      Int               @default(1) @map("attempt_count")
+  paymentMode       String            @default("COD") @map("payment_mode")
+  codAmount         Int               @default(0) @map("cod_amount")
+  paymentLink       String?           @map("payment_link")
+  preferredLanguage String?           @map("preferred_language")
+  items             Json?
+  source            String            @default("tms_sync")
+  attemptedAt       DateTime?         @map("attempted_at")
+  createdAt         DateTime          @default(now()) @map("created_at")
+  updatedAt         DateTime          @updatedAt @map("updated_at")
+
+  conversations    Conversation[]
+  events           ShipmentEvent[]
+  recoveryActions  RecoveryAction[]
+  customerOutcomes CustomerOutcome[]
+
+  @@index([brandId])
+  @@index([ndrReason])
+  @@index([deliveryStatus])
+  @@index([createdAt])
+  @@index([orderId])
+  @@map("shipments")
+}
+
+model Conversation {
+  id                String    @id @default(cuid())
+  shipmentId        String    @map("shipment_id")
+  shipment          Shipment  @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
+  status            String    @default("pending")
+  detectedLanguage  String    @default("en") @map("detected_language")
+  currentIntent     String?   @map("current_intent")
+  currentStep       String    @default("awaiting_customer_reply") @map("current_step")
+  pendingAction     Json?     @map("pending_action")
+  reminderSent      Boolean   @default(false) @map("reminder_sent")
+  reminderSentAt    DateTime? @map("reminder_sent_at")
+  optedOut          Boolean   @default(false) @map("opted_out")
+  optedOutAt        DateTime? @map("opted_out_at")
+  humanTakeover     Boolean   @default(false) @map("human_takeover")
+  takeoverBy        String?   @map("takeover_by")
+  abuseStrikes      Int       @default(0) @map("abuse_strikes")
+  encryptedTmsKey   String?   @map("encrypted_tms_key")
+  totalInputTokens  Int       @default(0) @map("total_input_tokens")
+  totalOutputTokens Int       @default(0) @map("total_output_tokens")
+  estimatedCostInr  Float     @default(0) @map("estimated_cost_inr")
+  startedAt         DateTime  @default(now()) @map("started_at")
+  lastMessageAt     DateTime  @default(now()) @map("last_message_at")
+  resolvedAt        DateTime? @map("resolved_at")
+  createdAt         DateTime  @default(now()) @map("created_at")
+  updatedAt         DateTime  @updatedAt @map("updated_at")
+
+  messages        Message[]
+  recoveryActions RecoveryAction[]
+  outcomes        CustomerOutcome[]
+
+  @@index([shipmentId])
+  @@index([status])
+  @@index([optedOut])
+  @@index([reminderSent, status])
+  @@index([lastMessageAt])
+  @@map("conversations")
+}
+
+model Message {
+  id             String       @id @default(cuid())
+  conversationId String       @map("conversation_id")
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  sender         String
+  messageText    String       @map("message_text")
+  language       String       @default("en")
+  intent         String?
+  metadata       Json?
+  createdAt      DateTime     @default(now()) @map("created_at")
+
+  @@index([conversationId, createdAt])
+  @@map("messages")
+}
+
+model ShipmentEvent {
+  id          String   @id @default(cuid())
+  shipmentId  String   @map("shipment_id")
+  shipment    Shipment @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
+  eventType   String   @map("event_type")
+  description String
+  metadata    Json?
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  @@index([shipmentId, createdAt])
+  @@index([eventType])
+  @@map("shipment_events")
+}
+
+model RecoveryAction {
+  id             String        @id @default(cuid())
+  shipmentId     String        @map("shipment_id")
+  shipment       Shipment      @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
+  conversationId String?       @map("conversation_id")
+  conversation   Conversation? @relation(fields: [conversationId], references: [id], onDelete: SetNull)
+  actionType     String        @map("action_type")
+  idempotencyKey String        @unique @map("idempotency_key")
+  payload        Json
+  status         String        @default("pending")
+  attempts       Int           @default(0)
+  tmsResponse    Json?         @map("tms_response")
+  errorMessage   String?       @map("error_message")
+  reconciledAt   DateTime?     @map("reconciled_at")
+  createdAt      DateTime      @default(now()) @map("created_at")
+  updatedAt      DateTime      @updatedAt @map("updated_at")
+
+  @@index([shipmentId, actionType])
+  @@index([status])
+  @@map("recovery_actions")
+}
+
+model CustomerOutcome {
+  id                 String        @id @default(cuid())
+  shipmentId         String        @map("shipment_id")
+  shipment           Shipment      @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
+  conversationId     String?       @map("conversation_id")
+  conversation       Conversation? @relation(fields: [conversationId], references: [id], onDelete: SetNull)
+  outcomeType        String        @map("outcome_type")
+  newDeliverySlot    String?       @map("new_delivery_slot")
+  newDeliveryDate    String?       @map("new_delivery_date")
+  correctedAddress   String?       @map("corrected_address")
+  correctedPincode   String?       @map("corrected_pincode")
+  pincodeServiceable Boolean?      @map("pincode_serviceable")
+  landmark           String?
+  prepaidRequested   Boolean       @default(false) @map("prepaid_requested")
+  paymentLink        String?       @map("payment_link")
+  confirmationStatus String        @default("pending") @map("confirmation_status")
+  createdAt          DateTime      @default(now()) @map("created_at")
+  updatedAt          DateTime      @updatedAt @map("updated_at")
+
+  @@index([shipmentId])
+  @@index([outcomeType])
+  @@map("customer_outcomes")
+}
+
+model EvaluationRun {
+  id               String   @id @default(cuid())
+  mode             String
+  totalCases       Int      @map("total_cases")
+  passedCases      Int      @map("passed_cases")
+  failedCases      Int      @map("failed_cases")
+  outcomeAccuracy  Float    @map("outcome_accuracy")
+  languageAccuracy Float    @map("language_accuracy")
+  estimatedCostInr Float    @default(0) @map("estimated_cost_inr")
+  results          Json
+  createdAt        DateTime @default(now()) @map("created_at")
+
+  @@index([createdAt])
+  @@map("evaluation_runs")
+}
+
+model TmsSyncState {
+  id           String    @id @default("default")
+  lastPage     Int       @default(0) @map("last_page")
+  totalSynced  Int       @default(0) @map("total_synced")
+  lastSyncedAt DateTime? @map("last_synced_at")
+  status       String    @default("idle")
+  errorMessage String?   @map("error_message")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
+
+  @@map("tms_sync_state")
+}
